@@ -33,7 +33,7 @@ async function logout() {
       credentials: 'same-origin'
     });
   } finally {
-    window.location.reload();
+    window.location.assign('/logged-out');
   }
 }
 
