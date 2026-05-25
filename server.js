@@ -37,6 +37,13 @@ const dataPool = process.env.DATA_DATABASE_URL
   : authPool;
 
 const sessions = new Map();
+const SESSION_COOKIE = 'radcom_session';
+const LOGOUT_COOKIE = 'radcom_logged_out';
+const cookieSecurityOptions = {
+  httpOnly: true,
+  sameSite: 'lax',
+  secure: process.env.NODE_ENV === 'production'
+};
 
 const AUTH_TABLE = process.env.AUTH_TABLE || 'users';
 const AUTH_USERNAME_COLUMN = process.env.AUTH_USERNAME_COLUMN || 'username';
@@ -102,9 +109,13 @@ function getAuthRealm() {
   return authRealm;
 }
 
+function sendUnauthorized(res) {
+  return res.status(401).type('text/plain').send('401 Unauthorized\n');
+}
+
 function challengeAuth(res) {
   res.setHeader('WWW-Authenticate', `Basic realm="${getAuthRealm()}"`);
-  return res.status(401).end();
+  return sendUnauthorized(res);
 }
 
 function parseBasicAuthHeader(header) {
@@ -139,9 +150,9 @@ function createSession(user) {
 }
 
 function requireSession(req, res, next) {
-  const token = req.cookies?.radcom_session;
+  const token = req.cookies?.[SESSION_COOKIE];
   if (!token || !sessions.has(token)) {
-    return res.status(401).json({ error: 'unauthorized' });
+    return sendUnauthorized(res);
   }
   req.session = sessions.get(token);
   next();
@@ -157,10 +168,15 @@ async function authenticateRequestAuthorization(authorizationHeader) {
 }
 
 async function authorizeRequest(req, res, next) {
-  const sessionToken = req.cookies?.radcom_session;
+  const sessionToken = req.cookies?.[SESSION_COOKIE];
   if (sessionToken && sessions.has(sessionToken)) {
     req.session = sessions.get(sessionToken);
     return next();
+  }
+
+  if (req.cookies?.[LOGOUT_COOKIE]) {
+    res.clearCookie(LOGOUT_COOKIE, cookieSecurityOptions);
+    return challengeAuth(res);
   }
 
   const user = await authenticateRequestAuthorization(req.headers.authorization);
@@ -169,10 +185,8 @@ async function authorizeRequest(req, res, next) {
   }
 
   const token = createSession(user);
-  res.cookie('radcom_session', token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+  res.cookie(SESSION_COOKIE, token, {
+    ...cookieSecurityOptions,
     maxAge: 1000 * 60 * 60 * 8
   });
   req.session = sessions.get(token);
@@ -830,17 +844,17 @@ async function loadRecentItems(options = {}) {
 }
 
 app.post('/api/logout', (req, res) => {
-  const token = req.cookies?.radcom_session;
+  const token = req.cookies?.[SESSION_COOKIE];
   if (token) {
     sessions.delete(token);
   }
 
   setAuthRealm(`Radstop-${crypto.randomBytes(8).toString('hex')}`);
 
-  res.clearCookie('radcom_session', {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production'
+  res.clearCookie(SESSION_COOKIE, cookieSecurityOptions);
+  res.cookie(LOGOUT_COOKIE, '1', {
+    ...cookieSecurityOptions,
+    maxAge: 1000 * 30
   });
 
   return res.json({ ok: true });
@@ -864,7 +878,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 app.get('/unauthorized.html', (req, res) => {
-  res.sendFile(path.join(__dirname, 'unauthorized.html'));
+  sendUnauthorized(res);
 });
 
 app.use(authorizeRequest);
