@@ -37,8 +37,10 @@ const dataPool = process.env.DATA_DATABASE_URL
   : authPool;
 
 const sessions = new Map();
+const suppressedAuthorizations = new Map();
 const SESSION_COOKIE = 'radcom_session';
 const LOGOUT_COOKIE = 'radcom_logged_out';
+const SUPPRESSED_AUTH_TTL_MS = 1000 * 60 * 5;
 const cookieSecurityOptions = {
   httpOnly: true,
   sameSite: 'lax',
@@ -122,6 +124,38 @@ function sendLogoutSuccessful(res) {
   return res.status(200).type('text/plain').send('Logout successful\n');
 }
 
+function getAuthorizationFingerprint(authorizationHeader) {
+  if (typeof authorizationHeader !== 'string' || !authorizationHeader.startsWith('Basic ')) {
+    return null;
+  }
+
+  return crypto.createHash('sha256').update(authorizationHeader).digest('hex');
+}
+
+function suppressAuthorizationHeader(authorizationHeader) {
+  const fingerprint = getAuthorizationFingerprint(authorizationHeader);
+  if (!fingerprint) {
+    return;
+  }
+
+  suppressedAuthorizations.set(fingerprint, Date.now() + SUPPRESSED_AUTH_TTL_MS);
+}
+
+function isSuppressedAuthorization(authorizationHeader) {
+  const fingerprint = getAuthorizationFingerprint(authorizationHeader);
+  if (!fingerprint) {
+    return false;
+  }
+
+  const expiresAt = suppressedAuthorizations.get(fingerprint);
+  if (!expiresAt) {
+    return false;
+  }
+
+  suppressedAuthorizations.delete(fingerprint);
+  return expiresAt > Date.now();
+}
+
 function parseBasicAuthHeader(header) {
   if (typeof header !== 'string' || !header.startsWith('Basic ')) {
     return null;
@@ -176,6 +210,10 @@ async function authorizeRequest(req, res, next) {
   if (sessionToken && sessions.has(sessionToken)) {
     req.session = sessions.get(sessionToken);
     return next();
+  }
+
+  if (isSuppressedAuthorization(req.headers.authorization)) {
+    return challengeAuth(res);
   }
 
   const user = await authenticateRequestAuthorization(req.headers.authorization);
@@ -848,6 +886,7 @@ app.post('/api/logout', (req, res) => {
     sessions.delete(token);
   }
 
+  suppressAuthorizationHeader(req.headers.authorization);
   setAuthRealm(`Radstop-${crypto.randomBytes(8).toString('hex')}`);
 
   res.clearCookie(SESSION_COOKIE, cookieSecurityOptions);
@@ -862,6 +901,7 @@ app.get('/logged-out', (req, res) => {
     sessions.delete(token);
   }
 
+  suppressAuthorizationHeader(req.headers.authorization);
   setAuthRealm(`Radstop-${crypto.randomBytes(8).toString('hex')}`);
   res.clearCookie(SESSION_COOKIE, cookieSecurityOptions);
   res.clearCookie(LOGOUT_COOKIE, cookieSecurityOptions);
