@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Radstop</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/bootstrap/2.3.2/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/bootstrap/2.3.2/css/bootstrap-responsive.min.css" />
+    <link rel="stylesheet" href="./radcom.css" />
+  </head>
+  <body>
+    <div class="container-fluid">
+      <div class="row-fluid">
+        <div class="span12">
+          <div class="page-header">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <button id="logout-button" type="button">Logout</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row-fluid" id="dashboard-shell" style="display:none;">
+        <div class="span4">
+          <div class="well">
+            <h3>Summary</h3>
+            <ul class="unstyled">
+              <li><strong>Total images:</strong> <span id="summary-total">0</span></li>
+              <li><strong>Unique accounts:</strong> <span id="summary-accounts">0</span></li>
+              <li><strong>Latest capture:</strong> <span id="summary-latest">—</span></li>
+              <li><strong>Most active account:</strong> <span id="summary-top-account">—</span></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="span8">
+          <div class="well">
+            <h3>Recent media</h3>
+            <p class="muted">Most recently nabbed images, their associated accounts, and extra metadata are displayed below.</p>
+            <div class="control-group">
+              <label class="control-label" for="image-search">Search</label>
+              <div class="controls">
+                <input type="text" id="image-search" class="span12" placeholder="Search by image name, account, source, or URL" />
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-bordered table-striped">
+                <thead>
+                  <tr>
+                    <th>Image</th>
+                    <th>Account</th>
+                    <th>Captured</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody id="image-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row-fluid" id="empty-state" style="display:none;">
+        <div class="span12">
+          <div class="well">
+            <h3>No image data available</h3>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

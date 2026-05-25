@@ -1,0 +1,24 @@
+version: "3.9"
+services:
+  radstop:
+    build: .
+    ports:
+      - "3001:3001"
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      AUTH_DATABASE_URL: ${AUTH_DATABASE_URL:?Set AUTH_DATABASE_URL in your .env file}
+      DATA_DATABASE_URL: ${DATA_DATABASE_URL:-}
+      EXTERNAL_API_BASE_URL: ${EXTERNAL_API_BASE_URL:-https://api.epicquest.live}
+      EXTERNAL_API_PATH: ${EXTERNAL_API_PATH:-/}
+      IMAGE_BASE_URL: ${IMAGE_BASE_URL:-https://img.radie.app}
+      ENABLE_NSFWJS: ${ENABLE_NSFWJS:-true}
+      AUTH_TABLE: ${AUTH_TABLE:-users}
+      AUTH_USERNAME_COLUMN: ${AUTH_USERNAME_COLUMN:-username}
+      AUTH_PASSWORD_COLUMN: ${AUTH_PASSWORD_COLUMN:-password}
+      AUTH_PASSWORD_HASH_COLUMN: ${AUTH_PASSWORD_HASH_COLUMN:-password_hash}
+      AUTH_PASSWORD_MODE: ${AUTH_PASSWORD_MODE:-auto}
+      DATA_TABLE: ${DATA_TABLE:-image_records}
+      DATA_SORT_COLUMN: ${DATA_SORT_COLUMN:-captured_at}
+      DATA_LIMIT: ${DATA_LIMIT:-25}
+    restart: unless-stopped
