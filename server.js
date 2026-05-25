@@ -119,7 +119,7 @@ function challengeAuth(res) {
 }
 
 function sendLogoutSuccessful(res) {
-  return res.status(200).type('text/plain').send('Logout successful\n\nReturn to / to sign in again.\n');
+  return res.status(200).type('text/plain').send('Logout successful\n\n\n');
 }
 
 function parseBasicAuthHeader(header) {
