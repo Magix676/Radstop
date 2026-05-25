@@ -125,13 +125,13 @@ function challengeAuth(res) {
 }
 
 function sendLogoutSuccessful(res) {
-  return res.status(200).type('text/plain').send('Logout successful\n\n\n');
+  return res.status(200).type('text/plain').send('Logout successful\n\nSign in again at /login\n');
 }
 
-function setLogoutStage(res, stage) {
-  res.cookie(LOGOUT_COOKIE, stage, {
+function setLoggedOut(res) {
+  res.cookie(LOGOUT_COOKIE, '1', {
     ...cookieSecurityOptions,
-    maxAge: 1000 * 60 * 5
+    maxAge: 1000 * 60 * 60 * 8
   });
 }
 
@@ -191,9 +191,8 @@ async function authorizeRequest(req, res, next) {
     return next();
   }
 
-  if (req.cookies?.[LOGOUT_COOKIE] === 'pending') {
-    setLogoutStage(res, 'challenged');
-    return challengeAuth(res);
+  if (req.cookies?.[LOGOUT_COOKIE]) {
+    return sendUnauthorized(res);
   }
 
   const user = await authenticateRequestAuthorization(req.headers.authorization);
@@ -870,7 +869,7 @@ app.post('/api/logout', (req, res) => {
   setAuthRealm(`Radstop-${crypto.randomBytes(8).toString('hex')}`);
 
   res.clearCookie(SESSION_COOKIE, cookieSecurityOptions);
-  setLogoutStage(res, 'pending');
+  setLoggedOut(res);
 
   return res.json({ ok: true });
 });
@@ -883,7 +882,7 @@ app.get('/logged-out', (req, res) => {
 
   setAuthRealm(`Radstop-${crypto.randomBytes(8).toString('hex')}`);
   res.clearCookie(SESSION_COOKIE, cookieSecurityOptions);
-  setLogoutStage(res, 'pending');
+  setLoggedOut(res);
   return sendLogoutSuccessful(res);
 });
 
