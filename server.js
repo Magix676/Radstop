@@ -98,6 +98,12 @@ app.use((req, res, next) => {
   res.setHeader('Content-Security-Policy', cspPolicy);
   next();
 });
+app.use((req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  next();
+});
 
 let authRealm = process.env.AUTH_REALM || 'Radstop';
 
@@ -120,6 +126,13 @@ function challengeAuth(res) {
 
 function sendLogoutSuccessful(res) {
   return res.status(200).type('text/plain').send('Logout successful\n\n\n');
+}
+
+function setLogoutStage(res, stage) {
+  res.cookie(LOGOUT_COOKIE, stage, {
+    ...cookieSecurityOptions,
+    maxAge: 1000 * 60 * 5
+  });
 }
 
 function parseBasicAuthHeader(header) {
@@ -178,12 +191,18 @@ async function authorizeRequest(req, res, next) {
     return next();
   }
 
+  if (req.cookies?.[LOGOUT_COOKIE] === 'pending') {
+    setLogoutStage(res, 'challenged');
+    return challengeAuth(res);
+  }
+
   const user = await authenticateRequestAuthorization(req.headers.authorization);
   if (!user) {
     return challengeAuth(res);
   }
 
   const token = createSession(user);
+  res.clearCookie(LOGOUT_COOKIE, cookieSecurityOptions);
   res.cookie(SESSION_COOKIE, token, {
     ...cookieSecurityOptions,
     maxAge: 1000 * 60 * 60 * 8
@@ -851,7 +870,7 @@ app.post('/api/logout', (req, res) => {
   setAuthRealm(`Radstop-${crypto.randomBytes(8).toString('hex')}`);
 
   res.clearCookie(SESSION_COOKIE, cookieSecurityOptions);
-  res.clearCookie(LOGOUT_COOKIE, cookieSecurityOptions);
+  setLogoutStage(res, 'pending');
 
   return res.json({ ok: true });
 });
@@ -864,7 +883,7 @@ app.get('/logged-out', (req, res) => {
 
   setAuthRealm(`Radstop-${crypto.randomBytes(8).toString('hex')}`);
   res.clearCookie(SESSION_COOKIE, cookieSecurityOptions);
-  res.clearCookie(LOGOUT_COOKIE, cookieSecurityOptions);
+  setLogoutStage(res, 'pending');
   return sendLogoutSuccessful(res);
 });
 

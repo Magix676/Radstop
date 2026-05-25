@@ -114,7 +114,10 @@ function renderRow(item) {
 }
 
 async function loadDashboard(search = '') {
-  const response = await fetch(`/api/recent-images?search=${encodeURIComponent(search)}`, { credentials: 'same-origin' });
+  const response = await fetch(`/api/recent-images?search=${encodeURIComponent(search)}`, {
+    cache: 'no-store',
+    credentials: 'same-origin'
+  });
 
   if (response.status === 401) {
     hideDashboardContent();
@@ -186,6 +189,17 @@ function boot() {
     console.error(error);
   });
 }
+
+window.addEventListener('pageshow', (event) => {
+  if (!event.persisted) {
+    return;
+  }
+
+  hideDashboardContent();
+  loadDashboard(imageSearch?.value || '').catch((error) => {
+    console.error(error);
+  });
+});
 
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', boot);
