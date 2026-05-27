@@ -7,18 +7,25 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3001
-      AUTH_DATABASE_URL: ${AUTH_DATABASE_URL:?Set AUTH_DATABASE_URL in your .env file}
-      DATA_DATABASE_URL: ${DATA_DATABASE_URL:-}
-      EXTERNAL_API_BASE_URL: ${EXTERNAL_API_BASE_URL:-https://api.epicquest.live}
-      EXTERNAL_API_PATH: ${EXTERNAL_API_PATH:-/}
-      IMAGE_BASE_URL: ${IMAGE_BASE_URL:-https://img.radie.app}
-      ENABLE_NSFWJS: ${ENABLE_NSFWJS:-true}
-      AUTH_TABLE: ${AUTH_TABLE:-users}
-      AUTH_USERNAME_COLUMN: ${AUTH_USERNAME_COLUMN:-username}
-      AUTH_PASSWORD_COLUMN: ${AUTH_PASSWORD_COLUMN:-password}
-      AUTH_PASSWORD_HASH_COLUMN: ${AUTH_PASSWORD_HASH_COLUMN:-password_hash}
-      AUTH_PASSWORD_MODE: ${AUTH_PASSWORD_MODE:-auto}
-      DATA_TABLE: ${DATA_TABLE:-image_records}
-      DATA_SORT_COLUMN: ${DATA_SORT_COLUMN:-captured_at}
-      DATA_LIMIT: ${DATA_LIMIT:-25}
+      authdatabaseurl: ${authdatabaseurl:?Set authdatabaseurl in your .env file}
+      datadatabaseurl: ${datadatabaseurl:-}
+      externalapibaseurl: ${externalapibaseurl:-https://api.epicquest.live}
+      externalapipath: ${externalapipath:-/}
+      imagebaseurl: ${imagebaseurl:-https://img.radie.app}
+      radiebaseurl: ${radiebaseurl:-https://radie.app}
+      launcherbaseurl: ${launcherbaseurl:-https://launcher.radie.app}
+      accountbaseurl: ${accountbaseurl:-https://accounts.epicquest.live/account}
+      enablensfwjs: ${enablensfwjs:-true}
+      datasyncenabled: ${datasyncenabled:-true}
+      datasyncstart: ${datasyncstart:-true}
+      datasyncintervalms: ${datasyncintervalms:-60000}
+      searchquerylimit: ${searchquerylimit:-200}
+      authtable: ${authtable:-users}
+      authusernamecolumn: ${authusernamecolumn:-username}
+      authpasswordcolumn: ${authpasswordcolumn:-password}
+      authpasswordhashcolumn: ${authpasswordhashcolumn:-password_hash}
+      authpasswordmode: ${authpasswordmode:-auto}
+      datatable: ${datatable:-image_records}
+      datasortcolumn: ${datasortcolumn:-captured_at}
+      datalimit: ${datalimit:-25}
     restart: unless-stopped

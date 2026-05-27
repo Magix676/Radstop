@@ -2,7 +2,6 @@ import util from 'node:util';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import dotenv from 'dotenv';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import crypto from 'crypto';
@@ -10,6 +9,7 @@ import bcrypt from 'bcryptjs';
 import pkg from 'pg';
 import * as tf from '@tensorflow/tfjs-node';
 import * as nsfwjs from 'nsfwjs';
+import { serverConfig } from './src/server/config.js';
 
 if (typeof util.isNullOrUndefined !== 'function') {
   util.isNullOrUndefined = (value) => value === null || value === undefined;
@@ -21,19 +21,40 @@ if (typeof util.isArray !== 'function') {
 
 const { Pool } = pkg;
 
-dotenv.config();
-
 const app = express();
-const PORT = Number(process.env.PORT || 3001);
+const {
+  port,
+  authDatabaseUrl,
+  dataDatabaseUrl,
+  authRealm: initialAuthRealm,
+  authUsernameColumn,
+  authPasswordColumn,
+  authPasswordHashColumn,
+  authPasswordMode,
+  authQuery,
+  dataLimit,
+  dataQuery,
+  externalApiBaseUrl,
+  externalApiPath,
+  imageBaseUrl,
+  launcherBaseUrl,
+  accountBaseUrl,
+  enableNsfwjs,
+  nsfwThreshold,
+  dataSyncIntervalMs,
+  dataSyncEnabled,
+  dataSyncOnStart,
+  searchQueryLimit
+} = serverConfig;
 
-const authConnectionString = process.env.AUTH_DATABASE_URL || process.env.DATABASE_URL;
+const authConnectionString = authDatabaseUrl;
 if (!authConnectionString) {
-  throw new Error('AUTH_DATABASE_URL is required. Set it in your environment or .env file.');
+  throw new Error('authdatabaseurl is required. Set it in your environment or .env file.');
 }
 
 const authPool = new Pool({ connectionString: authConnectionString });
-const dataPool = process.env.DATA_DATABASE_URL
-  ? new Pool({ connectionString: process.env.DATA_DATABASE_URL })
+const dataPool = dataDatabaseUrl
+  ? new Pool({ connectionString: dataDatabaseUrl })
   : authPool;
 
 const sessions = new Map();
@@ -45,32 +66,7 @@ const cookieSecurityOptions = {
   secure: process.env.NODE_ENV === 'production'
 };
 
-const AUTH_TABLE = process.env.AUTH_TABLE || 'users';
-const AUTH_USERNAME_COLUMN = process.env.AUTH_USERNAME_COLUMN || 'username';
-const AUTH_PASSWORD_COLUMN = process.env.AUTH_PASSWORD_COLUMN || 'password';
-const AUTH_PASSWORD_HASH_COLUMN = process.env.AUTH_PASSWORD_HASH_COLUMN || 'password_hash';
-const AUTH_PASSWORD_MODE = process.env.AUTH_PASSWORD_MODE || 'auto';
-const AUTH_QUERY = process.env.AUTH_QUERY || `SELECT * FROM ${AUTH_TABLE} WHERE ${AUTH_USERNAME_COLUMN} = $1 LIMIT 1`;
-
-const DATA_TABLE = process.env.DATA_TABLE || 'image_records';
-const DATA_SORT_COLUMN = process.env.DATA_SORT_COLUMN || 'captured_at';
-const DATA_LIMIT = Number(process.env.DATA_LIMIT || 25);
-const DATA_QUERY = process.env.DATA_QUERY || `SELECT * FROM ${DATA_TABLE} ORDER BY ${DATA_SORT_COLUMN} DESC LIMIT ${DATA_LIMIT}`;
-
-const EXTERNAL_API_BASE_URL = (process.env.EXTERNAL_API_BASE_URL || 'https://api.epicquest.live').replace(/\/+$/, '');
-const EXTERNAL_API_PATH = process.env.EXTERNAL_API_PATH || '/';
-const IMAGE_BASE_URL = (process.env.IMAGE_BASE_URL || 'https://img.radie.app').replace(/\/+$/, '');
-const RADIE_BASE_URL = (process.env.RADIE_BASE_URL || 'https://radie.app').replace(/\/+$/, '');
-const LAUNCHER_BASE_URL = (process.env.LAUNCHER_BASE_URL || 'https://launcher.radie.app').replace(/\/+$/, '');
-const ACCOUNT_BASE_URL = (process.env.ACCOUNT_BASE_URL || 'https://accounts.epicquest.live/account').replace(/\/+$/, '');
-const ENABLE_NSFWJS = process.env.ENABLE_NSFWJS !== 'false';
-const NSFW_THRESHOLD = Number(process.env.NSFW_THRESHOLD || 0.4);
-const DATA_SYNC_INTERVAL_MS = Number(process.env.DATA_SYNC_INTERVAL_MS || 60000);
-const DATA_SYNC_ENABLED = process.env.DATA_SYNC_ENABLED !== 'false';
-const DATA_SYNC_ON_START = process.env.DATA_SYNC_ON_START !== 'false';
-const SEARCH_QUERY_LIMIT = Number(process.env.SEARCH_QUERY_LIMIT || 200);
-
-const nsfwModelPromise = ENABLE_NSFWJS
+const nsfwModelPromise = enableNsfwjs
   ? nsfwjs.load().catch((error) => {
       console.warn('Unable to load nsfwjs model:', error.message);
       return null;
@@ -105,7 +101,7 @@ app.use((req, res, next) => {
   next();
 });
 
-let authRealm = process.env.AUTH_REALM || 'Radstop';
+let authRealm = initialAuthRealm;
 
 function setAuthRealm(value) {
   authRealm = value;
@@ -125,7 +121,7 @@ function challengeAuth(res) {
 }
 
 function sendLogoutSuccessful(res) {
-  return res.status(200).type('text/plain').send('Logout successful\n\nSign in again at /login\n');
+  return res.status(200).type('text/plain').send('Logout successful\n\n\n');
 }
 
 function setLoggedOut(res) {
@@ -133,6 +129,10 @@ function setLoggedOut(res) {
     ...cookieSecurityOptions,
     maxAge: 1000 * 60 * 60 * 8
   });
+}
+
+function isApiRequest(req) {
+  return req.path.startsWith('/api/');
 }
 
 function parseBasicAuthHeader(header) {
@@ -192,7 +192,11 @@ async function authorizeRequest(req, res, next) {
   }
 
   if (req.cookies?.[LOGOUT_COOKIE]) {
-    return sendUnauthorized(res);
+    if (isApiRequest(req)) {
+      return sendUnauthorized(res);
+    }
+
+    return res.redirect('/login');
   }
 
   const user = await authenticateRequestAuthorization(req.headers.authorization);
@@ -211,14 +215,14 @@ async function authorizeRequest(req, res, next) {
 }
 
 async function verifyPassword(row, password) {
-  const storedPlain = row[AUTH_PASSWORD_COLUMN];
-  const storedHash = row[AUTH_PASSWORD_HASH_COLUMN];
+  const storedPlain = row[authPasswordColumn];
+  const storedHash = row[authPasswordHashColumn];
 
-  if (AUTH_PASSWORD_MODE === 'plaintext' || (AUTH_PASSWORD_MODE === 'auto' && typeof storedPlain === 'string')) {
+  if (authPasswordMode === 'plaintext' || (authPasswordMode === 'auto' && typeof storedPlain === 'string')) {
     return storedPlain === password;
   }
 
-  if (AUTH_PASSWORD_MODE === 'bcrypt' || (AUTH_PASSWORD_MODE === 'auto' && typeof storedHash === 'string')) {
+  if (authPasswordMode === 'bcrypt' || (authPasswordMode === 'auto' && typeof storedHash === 'string')) {
     return bcrypt.compare(password, storedHash);
   }
 
@@ -226,7 +230,7 @@ async function verifyPassword(row, password) {
 }
 
 async function authenticate(username, password) {
-  const result = await authPool.query(AUTH_QUERY, [username]);
+  const result = await authPool.query(authQuery, [username]);
   if (!result.rows.length) {
     return null;
   }
@@ -239,7 +243,7 @@ async function authenticate(username, password) {
 
   return {
     id: user.id ?? user.user_id ?? user.uuid ?? null,
-    username: user[AUTH_USERNAME_COLUMN],
+    username: user[authUsernameColumn],
     role: user.role ?? user.user_role ?? null,
     email: user.email ?? null
   };
@@ -293,14 +297,14 @@ function buildImageUrl(value) {
   }
 
   if (value.startsWith('/')) {
-    return `${IMAGE_BASE_URL}${value}`;
+    return `${imageBaseUrl}${value}`;
   }
 
   if (value.includes('img.radie.app')) {
     return value;
   }
 
-  return `${IMAGE_BASE_URL}/${value.replace(/^\/+/, '')}`;
+  return `${imageBaseUrl}/${value.replace(/^\/+/, '')}`;
 }
 
 function getAccountName(row) {
@@ -385,7 +389,7 @@ function getAccountProfileUrl(accountUsername) {
     return null;
   }
 
-  return `${ACCOUNT_BASE_URL}/${encodeURIComponent(normalized)}`;
+  return `${accountBaseUrl}/${encodeURIComponent(normalized)}`;
 }
 
 function isCandidateRecord(value) {
@@ -558,7 +562,7 @@ async function persistRecords(records) {
 }
 
 async function fetchLauncherRecords() {
-  const response = await fetch(`${LAUNCHER_BASE_URL}/api/photos/v1/feed?skip=0&take=${DATA_LIMIT}`, {
+  const response = await fetch(`${launcherBaseUrl}/api/photos/v1/feed?skip=0&take=${dataLimit}`, {
     headers: {
       Accept: 'application/json'
     }
@@ -578,7 +582,7 @@ async function fetchLauncherRecords() {
 }
 
 async function syncLatestRecords() {
-  if (!DATA_SYNC_ENABLED) {
+  if (!dataSyncEnabled) {
     return [];
   }
 
@@ -623,8 +627,8 @@ async function queryStoredItems(searchTerm = '') {
       `;
 
   const params = hasSearch
-    ? [`%${normalizedSearch}%`, SEARCH_QUERY_LIMIT]
-    : [SEARCH_QUERY_LIMIT];
+    ? [`%${normalizedSearch}%`, searchQueryLimit]
+    : [searchQueryLimit];
 
   try {
     const result = await dataPool.query(sql, params);
@@ -685,7 +689,7 @@ function extractRadieRecords(html) {
     records.push(record);
   }
 
-  return records.slice(0, DATA_LIMIT);
+  return records.slice(0, dataLimit);
 }
 
 function extractRadieApiRecords(payload) {
@@ -705,7 +709,7 @@ function extractRadieApiRecords(payload) {
         captured_at: capturedAt || new Date().toISOString()
       }, 'launcher.radie.app');
     })
-    .slice(0, DATA_LIMIT);
+    .slice(0, dataLimit);
 }
 
 function extractExternalRecords(payload) {
@@ -741,11 +745,11 @@ function extractExternalRecords(payload) {
     }
   }
 
-  return dedupeRecords(collected.map((record) => normalizeRecord(record, 'epicquest'))).slice(0, DATA_LIMIT);
+  return dedupeRecords(collected.map((record) => normalizeRecord(record, 'epicquest'))).slice(0, dataLimit);
 }
 
 async function fetchExternalPayload() {
-  const url = `${EXTERNAL_API_BASE_URL}${EXTERNAL_API_PATH}`;
+  const url = `${externalApiBaseUrl}${externalApiPath}`;
   const response = await fetch(url, {
     headers: {
       Accept: 'application/json'
@@ -793,7 +797,7 @@ async function classifyImage(imageUrl) {
 
       return {
         nsfw_score: Number(nsfwScore.toFixed(4)),
-        nsfw_flag: nsfwScore >= NSFW_THRESHOLD,
+        nsfw_flag: nsfwScore >= nsfwThreshold,
         nsfw_classifications: predictions.map((prediction) => ({
           className: prediction.className,
           probability: Number(prediction.probability.toFixed(4))
@@ -809,7 +813,7 @@ async function classifyImage(imageUrl) {
 }
 
 async function enrichRecords(records) {
-  if (!ENABLE_NSFWJS) {
+  if (!enableNsfwjs) {
     return records;
   }
 
@@ -848,7 +852,7 @@ async function loadRecentItems(options = {}) {
 
   if (dataPool) {
     try {
-      const result = await dataPool.query(DATA_QUERY);
+      const result = await dataPool.query(dataQuery);
       if (result.rows?.length) {
         return result.rows.map((row) => normalizeRecord(row, 'database'));
       }
@@ -887,6 +891,14 @@ app.get('/logged-out', (req, res) => {
 });
 
 app.get('/login', async (req, res) => {
+  if (req.cookies?.[LOGOUT_COOKIE] === '1') {
+    res.cookie(LOGOUT_COOKIE, 'challenged', {
+      ...cookieSecurityOptions,
+      maxAge: 1000 * 60 * 5
+    });
+    return challengeAuth(res);
+  }
+
   const user = await authenticateRequestAuthorization(req.headers.authorization);
   if (!user) {
     return challengeAuth(res);
@@ -930,19 +942,19 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'dist', 'index.html'));
 });
 
-app.listen(PORT, () => {
-  console.log(`Radstop backend listening on port ${PORT}`);
-  if (DATA_SYNC_ENABLED && DATA_SYNC_ON_START) {
+app.listen(port, () => {
+  console.log(`Radstop backend listening on port ${port}`);
+  if (dataSyncEnabled && dataSyncOnStart) {
     syncLatestRecords().catch((error) => {
       console.warn('Initial launcher sync failed:', error.message);
     });
   }
 });
 
-if (DATA_SYNC_ENABLED) {
+if (dataSyncEnabled) {
   setInterval(() => {
     syncLatestRecords().catch((error) => {
       console.warn('Periodic launcher sync failed:', error.message);
     });
-  }, DATA_SYNC_INTERVAL_MS);
+  }, dataSyncIntervalMs);
 }
